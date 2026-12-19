@@ -1,0 +1,165 @@
+{
+  "name": "Customer Review Triage & Reply Drafter",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review-triage",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "n1-webhook",
+      "name": "Review Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "b105-review-triage"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const ISSUE_KEYWORDS = {\n  billing: ['bill', 'charge', 'charged', 'invoice', 'price', 'overcharg', 'payment', 'refund'],\n  delay: ['late', 'delay', 'waited', 'waiting', 'slow', 'took forever', 'hours', 'postpone'],\n  staff: ['staff', 'rude', 'manager', 'receptionist', 'technician', 'attitude', 'unprofessional', 'friendly'],\n  quality: ['quality', 'broken', 'damaged', 'defect', 'poor', 'dirty', 'cheap', 'excellent', 'amazing'],\n};\nconst ESCALATION_WORDS = ['refund', 'scam', 'complaint'];\nconst ALLOWED_CHANNELS = ['google', 'facebook', 'whatsapp'];\n\nfunction buildReply(sentiment, primaryIssue, reviewer, business, escalate) {\n  const greeting = 'Hi ' + reviewer + ', ';\n  if (sentiment === 'negative') {\n    const issueLine = {\n      billing: 'We are sorry about the billing problem you ran into. ',\n      delay: 'We are sorry we kept you waiting longer than promised. ',\n      staff: 'We are sorry about how you were treated by our team. ',\n      quality: 'We are sorry the quality did not meet your expectations. ',\n      general: 'We are sorry your experience fell short. ',\n    }[primaryIssue];\n    return greeting + 'thank you for telling us. ' + issueLine +\n      (escalate ? 'A manager at ' + business + ' will personally contact you within 4 hours to make this right.' :\n        'Please message us so ' + business + ' can fix this.');\n  }\n  if (sentiment === 'neutral') {\n    return greeting + 'thanks for visiting ' + business + '. We would love to know what would have made your visit a 5-star one, so we can improve next time.';\n  }\n  return greeting + 'thank you for the kind words! Everyone at ' + business + ' is delighted you had a great experience. We look forward to seeing you again.';\n}\n\nreturn $input.all().map((item) => {\n  const body = item.json.body || item.json;\n  const business = String(body.business_name || 'our team').trim();\n  const reviewer = String(body.reviewer_name || 'there').trim();\n  const channelRaw = String(body.channel || 'google').toLowerCase().trim();\n  const channel = ALLOWED_CHANNELS.includes(channelRaw) ? channelRaw : 'google';\n\n  let rating = Math.round(Number(body.rating));\n  if (!Number.isFinite(rating)) rating = 3;\n  rating = Math.min(5, Math.max(1, rating));\n\n  const text = String(body.review_text || '').trim();\n  const lower = text.toLowerCase();\n\n  const sentiment = rating <= 2 ? 'negative' : rating === 3 ? 'neutral' : 'positive';\n\n  const tags = Object.keys(ISSUE_KEYWORDS).filter((tag) =>\n    ISSUE_KEYWORDS[tag].some((kw) => lower.includes(kw))\n  );\n  if (tags.length === 0) tags.push('general');\n\n  const needsEscalation = rating <= 2 || ESCALATION_WORDS.some((w) => lower.includes(w));\n\n  return {\n    json: {\n      business_name: business,\n      reviewer_name: reviewer,\n      channel,\n      rating,\n      review_text: text,\n      sentiment,\n      issue_tags: tags,\n      needs_manager_escalation: needsEscalation,\n      suggested_reply: buildReply(sentiment, tags[0], reviewer, business, needsEscalation),\n      triaged_at: new Date().toISOString(),\n    },\n  };\n});\n"
+      },
+      "id": "n2-code",
+      "name": "Classify Review & Draft Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.needs_manager_escalation }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "n3-if",
+      "name": "Needs Escalation?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "n4-manager-a",
+              "name": "route",
+              "value": "manager_escalation",
+              "type": "string"
+            },
+            {
+              "id": "n4-manager-b",
+              "name": "sla_hours",
+              "value": 4,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "n4-manager",
+      "name": "Queue Manager Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        800,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "n5-standard-a",
+              "name": "route",
+              "value": "standard_publish",
+              "type": "string"
+            },
+            {
+              "id": "n5-standard-b",
+              "name": "sla_hours",
+              "value": 24,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "n5-standard",
+      "name": "Queue Standard Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        800,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Review Webhook": {
+      "main": [
+        [
+          {
+            "node": "Classify Review & Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Review & Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Needs Escalation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Escalation?": {
+      "main": [
+        [
+          {
+            "node": "Queue Manager Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue Standard Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

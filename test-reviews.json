@@ -1,0 +1,23 @@
+[
+  {
+    "business_name": "Noor Dental Clinic",
+    "reviewer_name": "Ayesha Khan",
+    "rating": 1,
+    "channel": "google",
+    "review_text": "I waited almost two hours past my appointment time and nobody told me why. Very late and disorganized."
+  },
+  {
+    "business_name": "Noor Dental Clinic",
+    "reviewer_name": "Bilal Ahmed",
+    "rating": 3,
+    "channel": "facebook",
+    "review_text": "The visit was okay. The checkup was fine but the reception area could be tidier."
+  },
+  {
+    "business_name": "Noor Dental Clinic",
+    "reviewer_name": "Sana Malik",
+    "rating": 5,
+    "channel": "whatsapp",
+    "review_text": "Amazing service! The staff were friendly and the doctor explained everything clearly."
+  }
+]
